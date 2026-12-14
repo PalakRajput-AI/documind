@@ -40,20 +40,24 @@ def initialize_pipeline():
 
 
 def process_document(file_path, model):
+    """Return (index, chunks) for this document, or None if it failed."""
     print(f"\nProcessing document: {file_path}")
 
     text = load_document(file_path)
     if not text:
         print("Error: Failed to load document!")
-        return False
+        return None
 
     chunks = create_chunks(text)
+    if not chunks:
+        return None
+
     embeddings = create_embeddings(chunks, model)
     index = create_vector_store(embeddings, chunks)
-    save_vector_store(index, chunks)
 
+    # Nothing is written to a shared folder: each user keeps their own copy
     print("\nDocument processed successfully!")
-    return True
+    return index, chunks
 
 
 def extract_best_sentences(question, chunks, embedder_model, top_n=3):
@@ -201,14 +205,14 @@ def get_ai_answer(question, context_chunks, embedder_model=None, mode="auto"):
     return get_extractive_answer(question, context_chunks, embedder_model)
 
 
-def ask_question(question, model, mode="auto"):
+def ask_question(question, model, store, mode="auto"):
     print(f"\nQuestion: {question}")
 
-    index, chunks = load_vector_store()
-
-    if index is None:
+    if store is None:
         print("Please upload a document first!")
         return None
+
+    index, chunks = store
 
     query_embedding = get_query_embedding(question, model)
 

@@ -1,9 +1,10 @@
-# DOCUMIND - MAIN STREAMLIT APP
+#  DOCUMIND - MAIN STREAMLIT APP
 # This file creates the complete chat interface
 
 import streamlit as st
 import sys
 import os
+import tempfile
 
 # Add core modules path
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'core'))
@@ -100,6 +101,10 @@ if 'document_name' not in st.session_state:
 if 'answer_mode' not in st.session_state:
     st.session_state.answer_mode = "auto"
 
+# This user's document index (not shared with other users)
+if 'store' not in st.session_state:
+    st.session_state.store = None
+
 
 # INITIALIZE MODEL
 
@@ -131,21 +136,23 @@ with st.sidebar:
 
         # Process button
         if st.button("🚀 Process Document", type="primary"):
-            # Save file temporarily
-            temp_path = f"data/{uploaded_file.name}"
-            os.makedirs("data", exist_ok=True)
-
-            with open(temp_path, 'wb') as f:
-                f.write(uploaded_file.getvalue())
-
-            # Process document
+            # Save in a private temporary folder, deleted after processing
             with st.spinner("⚙️ Processing document..."):
-                success = process_document(
-                    temp_path,
-                    st.session_state.model
-                )
+                with tempfile.TemporaryDirectory() as temp_dir:
+                    temp_path = os.path.join(
+                        temp_dir, os.path.basename(uploaded_file.name)
+                    )
 
-            if success:
+                    with open(temp_path, 'wb') as f:
+                        f.write(uploaded_file.getvalue())
+
+                    store = process_document(
+                        temp_path,
+                        st.session_state.model
+                    )
+
+            if store:
+                st.session_state.store = store
                 st.session_state.document_processed = True
                 st.session_state.document_name = uploaded_file.name
                 st.session_state.chat_history = []
@@ -292,6 +299,7 @@ if st.session_state.document_processed:
             result = ask_question(
                 question,
                 st.session_state.model,
+                st.session_state.store,
                 mode=st.session_state.get('answer_mode', 'auto')
             )
 
