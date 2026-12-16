@@ -44,9 +44,8 @@ def process_document(file_path, model):
     print(f"\nProcessing document: {file_path}")
 
     text = load_document(file_path)
-    if not text:
-        print("Error: Failed to load document!")
-        return None
+    if not text or not text.strip():
+        raise ValueError("This document has no readable text.")
 
     chunks = create_chunks(text)
     if not chunks:
@@ -220,7 +219,7 @@ def ask_question(question, model, store, mode="auto"):
         query_embedding,
         index,
         chunks,
-        top_k=3
+        top_k=6
     )
 
     if not similar_chunks:

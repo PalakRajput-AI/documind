@@ -1,6 +1,7 @@
 #  DOCUMIND - MAIN STREAMLIT APP
 # This file creates the complete chat interface
 
+import html
 import streamlit as st
 import sys
 import os
@@ -89,9 +90,6 @@ st.markdown("""
 if 'chat_history' not in st.session_state:
     st.session_state.chat_history = []
 
-if 'model' not in st.session_state:
-    st.session_state.model = None
-
 if 'document_processed' not in st.session_state:
     st.session_state.document_processed = False
 
@@ -108,9 +106,13 @@ if 'store' not in st.session_state:
 
 # INITIALIZE MODEL
 
-if st.session_state.model is None:
-    with st.spinner("🔄 Loading AI model... Please wait!"):
-        st.session_state.model = initialize_pipeline()
+# Loaded once and shared by all visitors, which saves memory
+@st.cache_resource(show_spinner="🔄 Loading AI model... Please wait!")
+def get_model():
+    return initialize_pipeline()
+
+
+st.session_state.model = get_model()
 
 
 # SIDEBAR - FILE UPLOAD
@@ -146,10 +148,15 @@ with st.sidebar:
                     with open(temp_path, 'wb') as f:
                         f.write(uploaded_file.getvalue())
 
-                    store = process_document(
-                        temp_path,
-                        st.session_state.model
-                    )
+                    try:
+                        store = process_document(
+                            temp_path,
+                            st.session_state.model
+                        )
+                        error_message = None
+                    except ValueError as e:
+                        store = None
+                        error_message = str(e)
 
             if store:
                 st.session_state.store = store
@@ -160,7 +167,7 @@ with st.sidebar:
                 st.success("✅ Document is ready! Start asking questions!")
                 st.balloons()
             else:
-                st.error("❌ Failed to process document. Please try again.")
+                st.error(f"❌ {error_message or 'Failed to process document.'}")
 
     st.markdown("---")
 
@@ -233,7 +240,7 @@ with col1:
             # User message
             st.markdown(f"""
             <div class="chat-message-user">
-                <strong>👤 You:</strong> {chat['question']}
+                <strong>👤 You:</strong> {html.escape(chat['question'])}
             </div>
             """, unsafe_allow_html=True)
 
@@ -255,7 +262,7 @@ with col1:
                         st.markdown(f"""
                         <div class="source-box">
                             <strong>Source {i+1}:</strong>
-                            {source['chunk'][:200]}...
+                            {html.escape(' '.join(source['chunk'][:200].split()))}...
                         </div>
                         """, unsafe_allow_html=True)
 

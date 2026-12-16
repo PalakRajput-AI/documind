@@ -1,4 +1,3 @@
-
 # DOCUMENT LOADER
 # Reads PDF, DOCX, and TXT files
 # and extracts their text content
@@ -7,87 +6,87 @@
 import os
 from pathlib import Path
 
-# PyPDF2 - For reading PDF files
-import PyPDF2
+# pypdf - For reading PDF files
+from pypdf import PdfReader
 
 # python-docx - For reading Word documents
 from docx import Document
+from docx.table import Table
 
 
 def load_pdf(file_path):
-    """
-    Reads a PDF file and returns the extracted text.
-
-    Real-life example:
-    Just like a scanner reads a document,
-    this function reads a PDF and extracts its text.
-    """
-    text = ""
-
+    """Reads a PDF file and returns the extracted text."""
     try:
-        # Open the PDF file
-        with open(file_path, 'rb') as file:
-            # Create a PDF reader object
-            pdf_reader = PyPDF2.PdfReader(file)
+        reader = PdfReader(file_path)
+        text = ""
 
-            # Get total number of pages
-            total_pages = len(pdf_reader.pages)
-            print(f"The PDF contains a total of {total_pages} pages")
-
-            # Extract text from each page
-            for page_num in range(total_pages):
-                page = pdf_reader.pages[page_num]
-                page_text = page.extract_text()
-
-                if page_text:
-                    text += f"\n--- Page {page_num + 1} ---\n"
-                    text += page_text
-
-        print("PDF read successfully!")
-        return text
+        for page_num, page in enumerate(reader.pages, start=1):
+            page_text = (page.extract_text() or "").strip()
+            if page_text:
+                text += f"\n--- Page {page_num} ---\n{page_text}"
 
     except Exception as e:
         print(f"Error reading PDF: {e}")
-        return None
+        raise ValueError(
+            "Could not read this PDF. It may be damaged or password protected."
+        )
+
+    if not text:
+        raise ValueError(
+            "No text found in this PDF. It looks like a scanned or image-only file."
+        )
+    return text
+
+
+def table_to_lines(table):
+    """Turns a Word table into text, one line per row."""
+    lines = []
+    for row in table.rows:
+        cells = []
+        for cell in row.cells:
+            value = cell.text.strip()
+            # Merged cells repeat the same text, so keep it once
+            if value and (not cells or cells[-1] != value):
+                cells.append(value)
+        if cells:
+            lines.append(" | ".join(cells))
+    return lines
 
 
 def load_docx(file_path):
-    """
-    Reads a DOCX (Word) document and returns its text.
-    """
-    text = ""
-
+    """Reads a Word document, including its tables, in document order."""
     try:
-        # Open the Word document
-        doc = Document(file_path)
-
-        # Extract text from each paragraph
-        for paragraph in doc.paragraphs:
-            if paragraph.text.strip():
-                text += paragraph.text + "\n"
-
-        print("Word document read successfully!")
-        return text
+        lines = []
+        for block in Document(file_path).iter_inner_content():
+            if isinstance(block, Table):
+                lines.extend(table_to_lines(block))
+            elif block.text.strip():
+                lines.append(block.text)
 
     except Exception as e:
         print(f"Error reading DOCX file: {e}")
-        return None
+        raise ValueError("Could not read this Word file. It may be damaged.")
+
+    return "\n".join(lines)
 
 
 def load_txt(file_path):
-    """
-    Reads a plain text file and returns its content.
-    """
-    try:
-        with open(file_path, 'r', encoding='utf-8') as file:
-            text = file.read()
+    """Reads a plain text file saved as UTF-8, UTF-16 or Windows-1252."""
+    with open(file_path, 'rb') as file:
+        data = file.read()
 
-        print("Text file read successfully!")
-        return text
+    if data.startswith((b'\xff\xfe', b'\xfe\xff')):
+        encodings = ['utf-16']
+    else:
+        encodings = ['utf-8-sig', 'cp1252']
 
-    except Exception as e:
-        print(f"Error reading TXT file: {e}")
-        return None
+    for encoding in encodings:
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+
+    raise ValueError("Could not read this text file. Please save it as UTF-8.")
 
 
 def load_document(file_path):

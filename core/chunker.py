@@ -1,4 +1,3 @@
-
 # TEXT CHUNKER
 # This file splits large text into smaller chunks
 # so that AI can easily read and understand it
@@ -7,14 +6,14 @@
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 
-def create_chunks(text, chunk_size=500, chunk_overlap=50):
+def create_chunks(text, chunk_size=900, chunk_overlap=150):
     """
     Splits large text into smaller chunks.
 
     Parameters:
     - text: the complete document text
-    - chunk_size: maximum characters per chunk (default 500)
-    - chunk_overlap: overlap between consecutive chunks (default 50)
+    - chunk_size: maximum characters per chunk (default 900)
+    - chunk_overlap: overlap between consecutive chunks (default 150)
 
     Real-life example:
     Imagine cutting a long rope into smaller pieces,
