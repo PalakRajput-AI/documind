@@ -35,7 +35,8 @@ def create_chunks(text, chunk_size=900, chunk_overlap=150):
 
         # Preferred splitting order
         # First paragraph, then sentence, then word
-        separators=["\n\n", "\n", ".", "!", "?", ",", " "]
+        separators=["\n\n", "\n", r"(?<=[.!?])\s+", " ", ""],
+        is_separator_regex=True
     )
 
     # Split the text into chunks

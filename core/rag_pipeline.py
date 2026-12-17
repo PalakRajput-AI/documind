@@ -19,6 +19,9 @@ from vector_store import (
 
 load_dotenv()
 
+# Sentences scoring below this similarity are treated as unrelated
+MIN_SIMILARITY = 0.2
+
 # Groq client setup — wrapped so a missing/invalid key never crashes the app
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 groq_client = None
@@ -84,6 +87,9 @@ def extract_best_sentences(question, chunks, embedder_model, top_n=3):
     if not all_sentences:
         return chunks[:1]
 
+    # Chunks overlap, so the same sentence can appear more than once
+    all_sentences = list(dict.fromkeys(all_sentences))
+
     question_embedding = get_query_embedding(question, embedder_model)
     sentence_embeddings = embedder_model.encode(
         all_sentences,
@@ -102,7 +108,9 @@ def extract_best_sentences(question, chunks, embedder_model, top_n=3):
         scores.append((similarity, all_sentences[i]))
 
     scores.sort(key=lambda x: x[0], reverse=True)
-    top_sentences = [s for score, s in scores[:top_n]]
+    top_sentences = [
+        s for score, s in scores[:top_n] if score >= MIN_SIMILARITY
+    ]
 
     return top_sentences
 
@@ -197,8 +205,14 @@ def get_ai_answer(question, context_chunks, embedder_model=None, mode="auto"):
         if mode == "generative":
             return "Generative mode is currently unavailable. Please try again or switch to extractive mode."
 
-        # mode == "auto" and Groq failed -> silently fall back
-        return get_extractive_answer(question, context_chunks, embedder_model)
+        # mode == "auto" and Groq failed -> fall back and tell the user
+        local_answer = get_extractive_answer(
+            question, context_chunks, embedder_model
+        )
+        return (
+            "(AI mode is unavailable, so this is a local search result.)"
+            f"\n\n{local_answer}"
+        )
 
     # Unknown mode safeguard
     return get_extractive_answer(question, context_chunks, embedder_model)

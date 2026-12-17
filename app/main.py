@@ -197,6 +197,11 @@ with st.sidebar:
     }
     st.session_state.answer_mode = mode_map[answer_mode]
 
+    st.caption(
+        "Auto and Generative modes send parts of your document to Groq. "
+        "Extractive mode does not."
+    )
+
     st.markdown("---")
 
     # Clear chat button
@@ -262,7 +267,7 @@ with col1:
                         st.markdown(f"""
                         <div class="source-box">
                             <strong>Source {i+1}:</strong>
-                            {html.escape(' '.join(source['chunk'][:200].split()))}...
+                            {html.escape(' '.join(source['chunk'].split()))}
                         </div>
                         """, unsafe_allow_html=True)
 

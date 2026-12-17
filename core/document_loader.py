@@ -56,12 +56,20 @@ def table_to_lines(table):
 def load_docx(file_path):
     """Reads a Word document, including its tables, in document order."""
     try:
+        document = Document(file_path)
         lines = []
-        for block in Document(file_path).iter_inner_content():
+        for block in document.iter_inner_content():
             if isinstance(block, Table):
                 lines.extend(table_to_lines(block))
             elif block.text.strip():
                 lines.append(block.text)
+
+        # Headers and footers repeat across sections, so keep each line once
+        headers, footers = [], []
+        for section in document.sections:
+            headers += [p.text for p in section.header.paragraphs if p.text.strip()]
+            footers += [p.text for p in section.footer.paragraphs if p.text.strip()]
+        lines = list(dict.fromkeys(headers)) + lines + list(dict.fromkeys(footers))
 
     except Exception as e:
         print(f"Error reading DOCX file: {e}")
