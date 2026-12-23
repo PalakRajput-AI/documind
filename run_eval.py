@@ -1,76 +1,79 @@
-"""Run from the project root:  python run_eval.py"""
+"""Are the final answers correct?  Run:  python run_eval.py
+
+Needs GROQ_API_KEY in .env. Takes about 15-20 minutes on the free plan.
+The check only looks for expected words, so read eval_results.csv yourself
+before you report a score.
+"""
 import csv
+import re
 import sys
 import time
 import unicodedata
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent / "core"))
+ROOT = Path(__file__).parent
+sys.path.insert(0, str(ROOT / "core"))
 
 from rag_pipeline import initialize_pipeline, process_document, ask_question
+from eval_questions import NOT_IN_DOCUMENT, PDF, QUESTIONS
 
 NO_ANSWER = "know based on the provided document"
-
-# (question, word that a correct answer must contain)
-TESTS = [
-    ("When was the institute founded?", "2012"),
-    ("Who is the director?", "Meera"),
-    ("What time do classes start?", "9:30"),
-    ("What time do classes end?", "4:00"),
-    ("On which day is the institute closed?", "Sunday"),
-    ("What is the minimum attendance?", "75"),
-    ("On which floor is the library?", "second"),
-    ("How many books can a student borrow?", "3"),
-    ("What is the late fine per day?", "5"),
-    ("How long is the AI Engineering course?", "6"),
-    ("What is the AI Engineering course fee?", "45000"),
-    ("What is the Data Analytics course fee?", "30000"),
-    ("How many installments are allowed for fees?", "3"),
-    ("What discount does the merit scholarship give?", "20"),
-    ("What marks are needed for the scholarship?", "85"),
-    ("What is the refund window?", "10"),
-    ("How many students are in each batch?", "40"),
-    ("How many rooms does the hostel have?", "120"),
-    ("What is the monthly hostel fee?", "6000"),
-    ("When does the hostel gate close?", "9"),
-    ("When does placement training start?", "fourth"),
-    ("Who is the placement officer?", "Arjun"),
-    ("On which day are mock interviews held?", "Friday"),
-    ("Within how many days is the certificate issued?", "30"),
-    ("Which room is the helpdesk in?", "105"),
-    # Not in the document: the app should say it doesn't know
-    ("What is the director's salary?", NO_ANSWER),
-    ("Is there a swimming pool?", NO_ANSWER),
-    ("What is the Web Development course fee?", NO_ANSWER),
-    ("Which companies visited for placements?", NO_ANSWER),
-    ("What is the institute's phone number?", NO_ANSWER),
-]
+API_ERROR = "Generative mode is currently unavailable"
+WAIT_SECONDS = 15  # go slowly to stay within the free API limit
 
 
 def clean(text):
-    text = unicodedata.normalize("NFKC", text).replace("\u2019", "'")
-    return text.replace(",", "").lower().replace("three", "3")
+    """Lowercase, plain hyphens, no thousands commas."""
+    text = unicodedata.normalize("NFKC", text).lower()
+    text = re.sub(r"[\u2010-\u2015]", "-", text)
+    text = re.sub(r"(?<=\d),(?=\d)", "", text)
+    return re.sub(r"\s+", " ", text)
+
+
+def is_correct(answer, expected):
+    """True if the answer contains one of the expected texts ("a|b")."""
+    answer = clean(answer)
+    # "(Page 5)" must not count as the answer "5"
+    answer = re.sub(r"\bpages?\s*\d+(\s*(,|-|and|&)\s*(pages?\s*)?\d+)*", " ", answer)
+
+    for option in expected.split("|"):
+        pattern = r"(?<!\w)" + re.escape(clean(option))
+        if option[-1].isdigit():
+            pattern += r"(?!\d)"  # "5" must not match "50"
+        if re.search(pattern, answer):
+            return True
+    return False
 
 
 def main():
     model = initialize_pipeline()
-    store = process_document("sample_handbook.pdf", model)
-    rows, passed = [], 0
+    store = process_document(str(ROOT / PDF), model)
+    tests = [(question, answer) for question, _, answer in QUESTIONS]
+    tests += [(question, NO_ANSWER) for question in NOT_IN_DOCUMENT]
+    rows = []
 
-    for question, expected in TESTS:
+    for question, expected in tests:
         result = ask_question(question, model, store, mode="generative")
         answer = result["answer"] if result else "No result"
-        ok = clean(expected) in clean(answer)
-        passed += ok
-        rows.append([question, expected, answer, "PASS" if ok else "FAIL"])
-        time.sleep(5)  # go slowly to stay within the free API limit
 
-    with open("eval_results.csv", "w", newline="", encoding="utf-8-sig") as f:
+        if answer.startswith(API_ERROR):
+            status = "API ERROR"  # not the app's answer, so not a FAIL
+        else:
+            status = "PASS" if is_correct(answer, expected) else "FAIL"
+
+        rows.append([question, expected, answer, status])
+        print(status)
+        time.sleep(WAIT_SECONDS)
+
+    with open(ROOT / "eval_results.csv", "w", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f)
         writer.writerow(["question", "expected", "answer", "result"])
         writer.writerows(rows)
 
-    print(f"\nScore: {passed}/{len(TESTS)}. Details are in eval_results.csv")
+    statuses = [row[3] for row in rows]
+    print(f"\nPassed: {statuses.count('PASS')}/{len(rows)}")
+    print(f"Failed: {statuses.count('FAIL')}, API errors: {statuses.count('API ERROR')}")
+    print("Now read eval_results.csv and check the answers yourself.")
 
 
 if __name__ == "__main__":

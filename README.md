@@ -11,7 +11,7 @@ Professionals and students waste hours manually scanning through lengthy PDFs, r
 
 ## Features
 - 📄 Multi-format support — Upload PDF, DOCX, or TXT files
-- 🔍 Semantic search — Finds relevant content using vector embeddings, not just keyword matching
+- 🔍 Hybrid search — Combines vector search (meaning) with BM25 keyword search (exact names, codes and numbers)
 - 💬 Natural language Q&A — Ask questions the way you'd ask a person
 - 🤖 Dual answer modes — Generative (AI-written, natural answers via Groq) and Extractive (100% local, no-API fallback)
 - 📚 Source snippets — Every answer shows the retrieved parts of the document
@@ -20,13 +20,13 @@ Professionals and students waste hours manually scanning through lengthy PDFs, r
 - 🆓 Free-tier architecture — Uses Groq's free API for generative answers, with a fully local extractive fallback if the API is ever unavailable
 
 ## Architecture
-Document Upload → Text Chunking → Embedding Generation → FAISS Vector Store → User Question → Query Embedding → Similarity Search → Generative or Extractive Answer
+Document Upload → Text Chunking → Embedding Generation → FAISS Vector Store → User Question → FAISS Vector Search + BM25 Keyword Search → Reciprocal Rank Fusion → Generative or Extractive Answer
 
 The system uses a Retrieval-Augmented Generation (RAG) style pipeline:
 1. Documents are split into overlapping chunks for context preservation
 2. Each chunk is converted into a 384-dimensional vector using Sentence Transformers
 3. FAISS indexes these vectors for fast nearest-neighbor search
-4. User queries are embedded the same way and matched against stored chunks
+4. Each question is searched two ways, by meaning (FAISS) and by keywords (BM25), and the two rankings are joined with Reciprocal Rank Fusion
 5. The most relevant chunks are passed to Groq's free LLM API (openai/gpt-oss-120b) to generate a natural, grounded answer
 6. If the API is unavailable, the system automatically falls back to a local extractive method — ranking and returning the most relevant sentences directly from the document, with no external dependency
 
@@ -36,6 +36,7 @@ The system uses a Retrieval-Augmented Generation (RAG) style pipeline:
 | Frontend | Streamlit |
 | Embeddings | Sentence-Transformers (all-MiniLM-L6-v2) |
 | Vector Search | FAISS (Facebook AI Similarity Search) |
+| Keyword Search | BM25, written in Python |
 | Generative LLM | Groq API (openai/gpt-oss-120b) — free tier |
 | Document Parsing | pypdf, python-docx |
 | Text Processing | LangChain Text Splitters |
@@ -52,7 +53,13 @@ documind/
 │   ├── chunker.py           # Text splitting logic
 │   ├── embedder.py          # Sentence embedding generation
 │   ├── vector_store.py      # FAISS index management
+│   ├── hybrid_search.py     # BM25 search and joining the two rankings
 │   └── rag_pipeline.py      # End-to-end RAG orchestration (generative + extractive)
+├── tests/                   # Unit tests
+├── eval_questions.py        # 50 test questions with page numbers
+├── eval_retrieval.py        # Compares keyword, vector and hybrid search
+├── run_eval.py              # Checks the final answers
+├── owasp_llm_top10_2025.pdf # Test document
 ├── data/                    # Uploaded files & vector store (gitignored)
 ├── requirements.txt
 └── README.md
@@ -79,11 +86,21 @@ streamlit run app/main.py
 
 ## Evaluation
 
-Tested in generative mode on a small 3-page sample document with 30 questions (25 answerable, 5 not in the document).
+Tested on the 45-page [OWASP Top 10 for LLM Applications 2025](https://genai.owasp.org), which splits into 139 chunks. There are 50 questions, each labelled with the PDF pages that contain the answer.
 
-- **Result:** 30/30 after manual review (29/30 by the automatic keyword check; one correct answer used "Three" instead of "3")
-- **Limitation:** the sample document is small and simple, so this is a basic check, not a measure of real-world accuracy
-- **Run it:** `python run_eval.py`
+**Does the search find the right page?** Hit@k is the share of questions where a correct page is in the top k chunks. The app sends the top 6 chunks to the LLM.
+
+| Search | Hit@1 | Hit@3 | Hit@6 |
+|---|---|---|---|
+| Keyword (BM25) | 74% | 86% | 94% |
+| Vector (FAISS) | 72% | 86% | 90% |
+| **Hybrid (both, joined with RRF)** | **74%** | **92%** | **98%** |
+
+**Limitations:** this is one document and 50 questions, so one question is worth 2 points. A hit means a chunk from the right page was found, not that the final answer was correct.
+
+- `python eval_retrieval.py` tests the search (no API key needed)
+- `python run_eval.py` tests the final answers, plus 5 questions that are not in the document (needs a Groq key)
+- `pytest` runs the unit tests (`pip install pytest`)
 
 ## What I Learned
 - Designing an end-to-end RAG pipeline from scratch — document ingestion, chunking strategy, embedding generation, and retrieval
@@ -93,7 +110,9 @@ Tested in generative mode on a small 3-page sample document with 30 questions (2
 - UI/UX design for AI products using Streamlit, including mode toggles for flexible answer generation
 
 ## Future Improvements
-- Hybrid search combining BM25 keyword matching with vector similarity for better recall
 - Support for tables, images, and multi-document cross-referencing
 - User authentication with per-user document libraries
 - Caching frequent queries to reduce API calls further
+
+## Credits
+Test document: *OWASP Top 10 for LLM Applications 2025* by the OWASP Foundation, unchanged, licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

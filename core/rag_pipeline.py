@@ -16,9 +16,9 @@ from embedder import load_embedding_model, create_embeddings, get_query_embeddin
 from vector_store import (
     create_vector_store,
     save_vector_store,
-    load_vector_store,
-    search_similar_chunks
+    load_vector_store
 )
+from hybrid_search import hybrid_search
 
 load_dotenv()
 
@@ -248,7 +248,9 @@ def ask_question(question, model, store, mode="auto"):
 
     query_embedding = get_query_embedding(question, model)
 
-    similar_chunks = search_similar_chunks(
+    # Meaning search (FAISS) and keyword search (BM25) together
+    similar_chunks = hybrid_search(
+        question,
         query_embedding,
         index,
         chunks,
