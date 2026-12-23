@@ -6,7 +6,10 @@
 
 import os
 import re
+
+import numpy as np
 from dotenv import load_dotenv
+
 from document_loader import load_document
 from chunker import create_chunks
 from embedder import load_embedding_model, create_embeddings, get_query_embedding
@@ -42,6 +45,23 @@ def initialize_pipeline():
     return model
 
 
+def chunk_with_pages(text):
+    """
+    Splits PDF text page by page, so every chunk keeps its page number.
+    DOCX and TXT files have no page markers and are chunked as before.
+    """
+    parts = re.split(r"\n--- Page (\d+) ---\n", text)
+
+    if len(parts) == 1:
+        return create_chunks(text)
+
+    chunks = []
+    for page, page_text in zip(parts[1::2], parts[2::2]):
+        for chunk in create_chunks(page_text) or []:
+            chunks.append(f"[Page {page}] {chunk}")
+    return chunks
+
+
 def process_document(file_path, model):
     """Return (index, chunks) for this document, or None if it failed."""
     print(f"\nProcessing document: {file_path}")
@@ -50,7 +70,7 @@ def process_document(file_path, model):
     if not text or not text.strip():
         raise ValueError("This document has no readable text.")
 
-    chunks = create_chunks(text)
+    chunks = chunk_with_pages(text)
     if not chunks:
         return None
 
@@ -95,8 +115,6 @@ def extract_best_sentences(question, chunks, embedder_model, top_n=3):
         all_sentences,
         convert_to_numpy=True
     )
-
-    import numpy as np
 
     q_norm = question_embedding / np.linalg.norm(question_embedding)
 
@@ -156,6 +174,7 @@ def get_generative_answer(question, context_chunks):
     prompt = f"""Answer the question using ONLY the context below.
 If the answer is not present in the context, say "I don't know based on the provided document."
 Keep the answer concise and natural.
+Mention the page number, like (Page 2), when the context shows it.
 
 Context:
 {context}
