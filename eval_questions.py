@@ -13,7 +13,7 @@ QUESTIONS = [
     ("Which older risk did Unbounded Consumption grow out of?", [5], "Denial of Service"),
     ("Who signed the letter as the project lead?", [6], "Steve Wilson"),
     ("What is it called when a user gets the model to drop its safety rules completely?", [7], "jailbreak"),
-    ("How can hidden instructions on a website attack an LLM?", [7, 8, 9], "indirect"),
+    ("How can hidden instructions on a website attack an LLM?", [7, 8, 9, 24], "indirect"),
     ("What three things does the RAG Triad check?", [8], "groundedness"),
     ("Which CVE affected an LLM-powered email assistant?", [9], "CVE-2024-5184"),
     ("How does payload splitting work in a resume?", [9], "split"),

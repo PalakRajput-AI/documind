@@ -1,345 +1,212 @@
-#  DOCUMIND - MAIN STREAMLIT APP
-# This file creates the complete chat interface
+# DOCUMIND - STREAMLIT APP
+# Upload a document, ask questions, see the answer and its sources
 
-import html
-import streamlit as st
-import sys
 import os
+import re
+import sys
 import tempfile
+from pathlib import Path
 
-# Add core modules path
-sys.path.append(os.path.join(os.path.dirname(__file__), '..', 'core'))
+import streamlit as st
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.append(str(ROOT / "core"))
 
 from rag_pipeline import initialize_pipeline, process_document, ask_question
+
+SAMPLE_PDF = ROOT / "owasp_llm_top10_2025.pdf"
+SAMPLE_NAME = "OWASP Top 10 for LLM Applications 2025"
+SAMPLE_QUESTIONS = [
+    "Which CVE affected an LLM-powered email assistant?",
+    "What are the three root causes of Excessive Agency?",
+    "Which airline was sued because of its chatbot?",
+]
+
+# Label shown in the app -> mode used by the pipeline
+ANSWER_MODES = {
+    "Auto": "auto",
+    "AI only": "generative",
+    "Local only": "extractive",
+}
+
+USER_ICON = ":material/person:"
+BOT_ICON = ":material/description:"
 
 
 # PAGE SETUP
 
-st.set_page_config(
-    page_title="DocuMind - AI Document Assistant",
-    page_icon="🧠",
-    layout="wide"
-)
+st.set_page_config(page_title="DocuMind", page_icon=BOT_ICON, layout="centered")
 
+# Everything here belongs to one visitor and is not shared with others
+defaults = {
+    "store": None,          # search index and chunks
+    "document_name": None,
+    "is_sample": False,
+    "chat_history": [],
+    "file_id": None,        # last uploaded file, so it is processed only once
+    "error": None,
+    "next_question": None,  # set when a sample question is clicked
+}
+for key, value in defaults.items():
+    st.session_state.setdefault(key, value)
 
-# CUSTOM STYLING
+state = st.session_state
 
-st.markdown("""
-<style>
-    .main-header {
-        text-align: center;
-        padding: 1rem;
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        border-radius: 10px;
-        color: white;
-        margin-bottom: 2rem;
-    }
-
-    .chat-message-user {
-        background-color: #dbeafe;
-        color: #111827;
-        padding: 12px;
-        border-radius: 12px;
-        margin: 8px 0;
-        border-left: 4px solid #2563eb;
-    }
-
-    .chat-message-ai {
-        background-color: #f3e8ff;
-        color: #111827;
-        padding: 12px;
-        border-radius: 12px;
-        margin: 8px 0;
-        border-left: 4px solid #9333ea;
-    }
-
-    .source-box {
-        background-color: #dcfce7;
-        color: #111827;
-        padding: 10px;
-        border-radius: 8px;
-        margin: 5px 0;
-        border-left: 4px solid #22c55e;
-        font-size: 0.9rem;
-    }
-
-    .stats-box {
-        background-color: #fef3c7;
-        color: #111827;
-        padding: 10px;
-        border-radius: 8px;
-        text-align: center;
-    }
-</style>
-""", unsafe_allow_html=True)
-
-# HEADER
-
-st.markdown("""
-<div class="main-header">
-    <h1>🧠 DocuMind</h1>
-    <p>AI-Powered Document Q&A Assistant</p>
-    <p><small>Upload any document and chat with it!</small></p>
-</div>
-""", unsafe_allow_html=True)
-
-
-# SESSION STATE SETUP
-# Stores chat history and app state
-
-if 'chat_history' not in st.session_state:
-    st.session_state.chat_history = []
-
-if 'document_processed' not in st.session_state:
-    st.session_state.document_processed = False
-
-if 'document_name' not in st.session_state:
-    st.session_state.document_name = None
-
-if 'answer_mode' not in st.session_state:
-    st.session_state.answer_mode = "auto"
-
-# This user's document index (not shared with other users)
-if 'store' not in st.session_state:
-    st.session_state.store = None
-
-
-# INITIALIZE MODEL
 
 # Loaded once and shared by all visitors, which saves memory
-@st.cache_resource(show_spinner="🔄 Loading AI model... Please wait!")
+@st.cache_resource(show_spinner=False)
 def get_model():
     return initialize_pipeline()
 
 
-st.session_state.model = get_model()
+# HELPERS
+
+def open_document(path, name, is_sample=False):
+    """Reads a document and starts a new chat about it."""
+    state.error = None
+    try:
+        with st.spinner(f"Reading {name}. The first time can take a minute."):
+            store = process_document(str(path), get_model())
+    except ValueError as error:
+        state.error = str(error)
+        return
+
+    if not store:
+        state.error = "This document could not be processed."
+        return
+
+    state.store = store
+    state.document_name = name
+    state.is_sample = is_sample
+    state.chat_history = []
 
 
-# SIDEBAR - FILE UPLOAD
+def open_upload(uploaded_file):
+    """Saves the upload in a temporary folder that is deleted afterwards."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / os.path.basename(uploaded_file.name)
+        path.write_bytes(uploaded_file.getvalue())
+        open_document(path, uploaded_file.name)
+
+
+def ask_later(question):
+    state.next_question = question
+
+
+def clear_chat():
+    state.chat_history = []
+
+
+def show_answer(answer, sources):
+    # "$" would start a maths formula in Streamlit
+    st.markdown(answer.replace("$", "\\$"))
+
+    if sources:
+        with st.expander(f"Sources ({len(sources)})"):
+            for number, source in enumerate(sources, start=1):
+                page = re.match(r"\[Page (\d+)\] ?", source["chunk"])
+                text = source["chunk"][page.end():] if page else source["chunk"]
+                label = f"Page {page.group(1)}" if page else f"Part {number}"
+                with st.container(border=True):
+                    st.markdown(f"**{label}**")
+                    st.text(" ".join(text.split()))
+
+
+# SIDEBAR
 
 with st.sidebar:
-    st.markdown("## 📁 Document Upload")
-    st.markdown("---")
+    st.title("DocuMind")
+    st.caption("Ask questions about your documents")
 
-    # File uploader
     uploaded_file = st.file_uploader(
-        "Choose your document",
-        type=['pdf', 'docx', 'txt'],
-        help="Upload a PDF, DOCX, or TXT file"
+        "Upload a document", type=["pdf", "docx", "txt"]
     )
+    if uploaded_file and uploaded_file.file_id != state.file_id:
+        state.file_id = uploaded_file.file_id
+        open_upload(uploaded_file)
 
-    if uploaded_file is not None:
-        # Display file info
-        st.success(f"✅ File selected: {uploaded_file.name}")
-
-        # Display file size
-        file_size = len(uploaded_file.getvalue()) / 1024
-        st.info(f"📊 Size: {file_size:.1f} KB")
-
-        # Process button
-        if st.button("🚀 Process Document", type="primary"):
-            # Save in a private temporary folder, deleted after processing
-            with st.spinner("⚙️ Processing document..."):
-                with tempfile.TemporaryDirectory() as temp_dir:
-                    temp_path = os.path.join(
-                        temp_dir, os.path.basename(uploaded_file.name)
-                    )
-
-                    with open(temp_path, 'wb') as f:
-                        f.write(uploaded_file.getvalue())
-
-                    try:
-                        store = process_document(
-                            temp_path,
-                            st.session_state.model
-                        )
-                        error_message = None
-                    except ValueError as e:
-                        store = None
-                        error_message = str(e)
-
-            if store:
-                st.session_state.store = store
-                st.session_state.document_processed = True
-                st.session_state.document_name = uploaded_file.name
-                st.session_state.chat_history = []
-
-                st.success("✅ Document is ready! Start asking questions!")
-                st.balloons()
-            else:
-                st.error(f"❌ {error_message or 'Failed to process document.'}")
-
-    st.markdown("---")
-
-    # Document status
-    st.markdown("## 📊 Status")
-
-    if st.session_state.document_processed:
-        st.success(f"✅ Active: {st.session_state.document_name}")
-    else:
-        st.warning("⚠️ No document uploaded")
-
-    st.markdown("---")
-
-    # Answer mode toggle
-    st.markdown("## ⚙️ Answer Mode")
-    answer_mode = st.radio(
-        "Choose how answers are generated:",
-        options=["Auto (Smart)", "Generative (AI)", "Extractive (Local)"],
-        index=0,
-        help="Auto tries AI-generated answers first, then falls back to local search if unavailable."
+    mode_label = st.radio(
+        "Answer mode",
+        list(ANSWER_MODES),
+        captions=[
+            "AI answers, with local search as backup",
+            "AI answers only",
+            "Picks sentences from the document",
+        ],
     )
-
-    mode_map = {
-        "Auto (Smart)": "auto",
-        "Generative (AI)": "generative",
-        "Extractive (Local)": "extractive"
-    }
-    st.session_state.answer_mode = mode_map[answer_mode]
-
     st.caption(
-        "Auto and Generative modes send parts of your document to Groq. "
-        "Extractive mode does not."
+        "Auto and AI only send parts of your document to Groq. "
+        "Local only does not."
     )
 
-    st.markdown("---")
+    if state.chat_history:
+        st.button(
+            "Clear chat", icon=":material/delete:",
+            on_click=clear_chat, width="stretch"
+        )
 
-    # Clear chat button
-    if st.button("🗑️ Clear Chat"):
-        st.session_state.chat_history = []
+    st.divider()
+    st.caption(
+        "Built by Palak Rajput · "
+        "[View code](https://github.com/PalakRajput-AI/documind)"
+    )
+
+
+# MAIN AREA
+
+if state.error:
+    st.error(state.error, icon=":material/error:")
+
+if state.store is None:
+    # Start screen
+    st.title("Ask your documents anything")
+    st.markdown(
+        "Upload a PDF, Word or text file from the sidebar. "
+        "You get an answer with the exact parts of the document it came from."
+    )
+    if st.button(
+        "Try a sample document", type="primary", icon=":material/play_arrow:"
+    ):
+        open_document(SAMPLE_PDF, SAMPLE_NAME, is_sample=True)
         st.rerun()
-
-    st.markdown("---")
-
-    # Instructions
-    st.markdown("""
-    ## 💡 How to Use
-    1. 📄 Upload a document
-    2. 🚀 Click Process Document
-    3. ❓ Type your question
-    4. 🤖 Get AI-powered answers
-
-    ## 📁 Supported Files
-    - PDF files
-    - Word documents (DOCX)
-    - Text files (TXT)
-    """)
+    st.caption(f"The sample is {SAMPLE_NAME}, a 45-page security guide.")
+    st.stop()
 
 
-# MAIN CHAT AREA
+typed_question = st.chat_input("Ask a question about this document")
+question = typed_question or state.next_question
+state.next_question = None
 
-col1, col2 = st.columns([3, 1])
+st.subheader(state.document_name)
+st.caption("Ready to search")
 
-with col1:
-    st.markdown("## 💬 Chat")
-
-    # Display chat history
-    if not st.session_state.chat_history:
-        if st.session_state.document_processed:
-            st.info("👋 Your document is ready! Ask any question.")
-        else:
-            st.info("👆 Upload a document from the sidebar first!")
+if not state.chat_history and not question:
+    if state.is_sample:
+        st.markdown("Try one of these questions, or type your own below.")
+        for sample in SAMPLE_QUESTIONS:
+            st.button(sample, on_click=ask_later, args=(sample,), width="stretch")
     else:
-        for chat in st.session_state.chat_history:
+        st.markdown("Type your first question below.")
 
-            # User message
-            st.markdown(f"""
-            <div class="chat-message-user">
-                <strong>👤 You:</strong> {html.escape(chat['question'])}
-            </div>
-            """, unsafe_allow_html=True)
+for chat in state.chat_history:
+    with st.chat_message("user", avatar=USER_ICON):
+        st.text(chat["question"])
+    with st.chat_message("assistant", avatar=BOT_ICON):
+        show_answer(chat["answer"], chat["sources"])
 
-            # AI message
-            st.markdown("""
-            <div class="chat-message-ai">
-                <strong>🤖 DocuMind:</strong>
-            </div>
-            """, unsafe_allow_html=True)
+if question:
+    with st.chat_message("user", avatar=USER_ICON):
+        st.text(question)
 
-            st.write(chat['answer'])
-
-            # Display sources
-            if chat.get('sources'):
-                with st.expander(
-                    f"📚 View Sources ({len(chat['sources'])} found)"
-                ):
-                    for i, source in enumerate(chat['sources']):
-                        st.markdown(f"""
-                        <div class="source-box">
-                            <strong>Source {i+1}:</strong>
-                            {html.escape(' '.join(source['chunk'].split()))}
-                        </div>
-                        """, unsafe_allow_html=True)
-
-            st.markdown("---")
-
-with col2:
-    st.markdown("## 📈 Statistics")
-
-    # Display stats
-    st.markdown(f"""
-    <div class="stats-box">
-        <h3>{len(st.session_state.chat_history)}</h3>
-        <p>Questions Asked</p>
-    </div>
-    """, unsafe_allow_html=True)
-
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    if st.session_state.document_processed:
-        st.markdown("""
-        <div class="stats-box">
-            <h3>✅</h3>
-            <p>Document Ready</p>
-        </div>
-        """, unsafe_allow_html=True)
-
-
-# QUESTION INPUT
-
-st.markdown("---")
-
-if st.session_state.document_processed:
-
-    question = st.chat_input(
-        "Type your question here..."
-    )
-
-    if question:
-        # Generate answer
-        with st.spinner("🤔 Thinking..."):
+    with st.chat_message("assistant", avatar=BOT_ICON):
+        with st.spinner("Searching the document"):
             result = ask_question(
-                question,
-                st.session_state.model,
-                st.session_state.store,
-                mode=st.session_state.get('answer_mode', 'auto')
+                question, get_model(), state.store, mode=ANSWER_MODES[mode_label]
             )
+        answer = result["answer"] if result else "No answer found."
+        sources = result["sources"] if result else []
 
-        if result:
-            st.session_state.chat_history.append({
-                'question': question,
-                'answer': result['answer'],
-                'sources': result['sources']
-            })
-
-            st.rerun()
-        else:
-            st.error("No answer found. Please try again!")
-
-else:
-    st.chat_input(
-        "Upload a document first...",
-        disabled=True
+    state.chat_history.append(
+        {"question": question, "answer": answer, "sources": sources}
     )
-
-
-# FOOTER
-
-st.markdown("---")
-
-st.markdown("""
-<div style='text-align: center; color: gray; font-size: 0.8rem;'>
-    🧠 DocuMind | Built with Python, LangChain, FAISS & Streamlit<br>
-    Made with ❤️ for an internship portfolio
-</div>
-""", unsafe_allow_html=True)
+    st.rerun()

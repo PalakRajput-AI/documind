@@ -1,6 +1,7 @@
 """Are the final answers correct?  Run:  python run_eval.py
 
 Needs GROQ_API_KEY in .env. Takes about 15-20 minutes on the free plan.
+To check saved answers again without calling Groq:  python run_eval.py --recheck
 The check only looks for expected words, so read eval_results.csv yourself
 before you report a score.
 """
@@ -36,13 +37,30 @@ def is_correct(answer, expected):
     # "(Page 5)" must not count as the answer "5"
     answer = re.sub(r"\bpages?\s*\d+(\s*(,|-|and|&)\s*(pages?\s*)?\d+)*", " ", answer)
 
+    # "rate-limiting" and "rate limiting" are the same
+    answer = answer.replace("-", " ")
+
     for option in expected.split("|"):
-        pattern = r"(?<!\w)" + re.escape(clean(option))
+        pattern = r"(?<!\w)" + re.escape(clean(option).replace("-", " "))
         if option[-1].isdigit():
             pattern += r"(?!\d)"  # "5" must not match "50"
         if re.search(pattern, answer):
             return True
     return False
+
+
+def recheck():
+    """Marks the saved answers again. The answers do not change."""
+    with open(ROOT / "eval_results.csv", newline="", encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    failed = [
+        row for row in rows
+        if row["answer"].startswith(API_ERROR)
+        or not is_correct(row["answer"], row["expected"])
+    ]
+    print(f"\nPassed: {len(rows) - len(failed)}/{len(rows)}")
+    for row in failed:
+        print(f"\nFAIL: {row['question']}\n{row['answer']}")
 
 
 def main():
@@ -77,4 +95,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    recheck() if "--recheck" in sys.argv else main()

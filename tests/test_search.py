@@ -48,3 +48,9 @@ def test_answer_check_is_strict_about_numbers():
     assert not is_correct("The fine is 50 rupees.", "5")
     assert not is_correct("You can borrow 7 books (Page 3).", "3")
     assert is_correct("The limit is $5,000 per day.", "5000")
+
+
+
+def test_answer_check_ignores_hyphens():
+    assert is_correct("Use rate\u2011limiting and quotas.", "rate limit")
+    assert is_correct("The code is CVE-2024-5184.", "CVE-2024-5184")

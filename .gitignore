@@ -12,3 +12,5 @@ Thumbs.db
 # Evaluation output
 retrieval_results.csv
 eval_results.csv
+
+data/
