@@ -4,7 +4,7 @@ Upload a PDF, DOCX or TXT file, ask questions in plain English, and get answers 
 
 **🚀 Live demo:** https://chatbot-docai.streamlit.app
 
-![DocuMind gives an answer with its page number, and says it doesn't know when the answer is not in the document](screenshot.png)
+![DocuMind answering two questions with page numbers](documind_app.png)
 
 ## Results
 
