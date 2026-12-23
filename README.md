@@ -74,6 +74,14 @@ Then run:
 streamlit run app/main.py
 ```
 
+## Evaluation
+
+Tested in generative mode on a small 3-page sample document with 30 questions (25 answerable, 5 not in the document).
+
+- **Result:** 30/30 after manual review (29/30 by the automatic keyword check; one correct answer used "Three" instead of "3")
+- **Limitation:** the sample document is small and simple, so this is a basic check, not a measure of real-world accuracy
+- **Run it:** `python run_eval.py`
+
 ## What I Learned
 - Designing an end-to-end RAG pipeline from scratch — document ingestion, chunking strategy, embedding generation, and retrieval
 - Working with vector databases (FAISS) and understanding similarity search at scale
