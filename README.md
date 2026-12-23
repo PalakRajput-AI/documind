@@ -1,4 +1,7 @@
 # DocuMind — AI-Powered Document Q&A Chatbot
+
+![DocuMind answering a question with a page number](screenshot.png)
+
 > Upload any document (PDF, DOCX, TXT) and chat with it using AI-powered semantic search — get answers with source snippets in plain English.
 
 🔗 **Live Demo:** [https://chatbot-docai.streamlit.app](https://chatbot-docai.streamlit.app)
